@@ -15,22 +15,33 @@ def solver1(input_test):
     exaust_kernal(grid)
     return grid, get_price(grid)
 
-def print_grid(grid):
-    print("---")
-    for g in grid:
+def print_grid(grid, hightlight = None):
+    for i, g in enumerate(grid):
         # replace with unicode for better visualization
         print(("".join(g)).replace("J", "┘").replace("L", "└").replace("F", "┌").replace("7", "┐").replace("|", "│").replace("-", "─").replace(".", "·").replace("#", "█"))
-
-
+        if hightlight is not None and i == hightlight[0]:
+            print(" " * hightlight[1] + "^")
 def exaust_kernal(grid):
-    while apply_kernal(grid) != 0:
-        continue
+    total = 0
+    while True:
+        changes = apply_kernal(grid)
+        total += changes
+        match changes:
+            case -1:
+                return -1
+            case 0:
+                return total
+
 
 def apply_kernal(grid):
     changes = 0
     for x in range(1, len(grid)-1):
         for y in range(1, len(grid[x])-1):
+            if grid[x][y] != ".":
+                continue
             a = get_kernal_result(grid, (x, y))
+            if a == -1:
+                return -1
             if a != "." and grid[x][y] == ".":
                 changes += 1
                 grid[x][y] = a
@@ -50,6 +61,9 @@ def get_kernal_result(grid, pos):
     nu = not_connect_up(u)
     nr = not_connect_right(r)
     nl = not_connect_left(l)
+
+    if nu + nd + nr + nl > 2:
+        return -1
 
     if (cu and cd) or (nl and nr):
         return "|"
@@ -112,31 +126,31 @@ def get_price(grid, offset=1):
 TRAVERSABLE_STEPS = 0
 def solver2(grid):
 
-    #print_grid(grid)
-    while all_one_step_lookahead(grid) != 0:
+    while True:
+        changes, grid = all_one_step_lookahead(grid)
+        if changes == 0:
+            break
         print(". remaining:", len([x for row in grid for x in row if x == "."]))
-        #print_grid(grid)
-        continue
-    #print_grid(grid)
+    print_grid(grid)
     return get_price(grid)
 
 def all_one_step_lookahead(grid):
     changes = 0
     for x in range(1, len(grid)-1):
         for y in range(1, len(grid[x])-1):
-            changes += one_step_lookahead(grid, (x, y))
-    #print("Changes:", changes)
-    return changes
-
+            change, grid = one_step_lookahead(grid, (x, y))
+            
+            changes += change
+    return changes, grid
 
 def one_step_lookahead(grid, pos):
     x, y = pos
     if grid[x][y] != ".":
-        return False
+        return False, grid
     d, u, r, l = grid[x+1][y], grid[x-1][y], grid[x][y+1], grid[x][y-1]
     freeSpaces = [x for x in [ d, u, r, l] if x == "." ]
     if len(freeSpaces) > 2:
-        return False
+        return False, grid
     cd = connect_down(d)
     cu = connect_up(u)
     cr = connect_right(r)
@@ -152,38 +166,32 @@ def one_step_lookahead(grid, pos):
     cMinus = (cl or cr) and (nu or nd)
     cVert = (cu or cd) and (nl or nr)
     possible_parts = [x[0] for x in [("|", cVert), ("-", cMinus), ("F", cF), ("7", cSeven), ("L", cL), ("J", cJ)] if x[1]]
-    #print("Possible parts for", pos, ":", possible_parts)
-    viable = []
+    viable_grid = []
     for part in possible_parts:
         c_grid = copy.deepcopy(grid)
         c_grid[x][y] = part
-        changes = apply_kernal(c_grid)
-        if changes == 0:
-            #print("no change for ", part)
-            continue # inconclusice
-        exaust_kernal(c_grid)
-
+        changes = exaust_kernal(c_grid)
+        match changes:
+            case 0:
+                viable_grid.append(c_grid)
+                continue
+            case -1:
+                continue # unviable grid
         is_viable = True
-        for offset in ([x[1] for x in [(".", (0,0)), (r, (1,0)), (l, (-1,0)), (d, (0,1)), (u, (0,-1))] if x[0] == "."]):
-            if not is_viable:
-                break
+        for offset in {(0,0), (1,0), (-1,0), (0,1), (0,-1)} - set(DIRECTIONS.get(part)):
             start = add_cord(pos, offset)
-            if get_at_pos(grid, start) != ".":
+            if get_at_pos(grid, start) != "." and offset != (0, 0):
                 continue
             end, steps = follow_line(c_grid, start)
-            if end == start and steps != TRAVERSABLE_STEPS:
-                #print("loop ", part, " steps: ", steps, " sie: ",TRAVERSABLE_STEPS )
+            if end == start and steps != TRAVERSABLE_STEPS and steps != 0:
                 is_viable = False
-                exit # resulted in loop
+                break
 
-        if is_viable:    
-            viable.append(part) # did sth to the grid and no loop
-    #print("Viable parts for", pos, ":", viable)
-    if len(viable) == 1:
-        grid[x][y] = viable[0] 
-        exaust_kernal(grid) # do as much changes befor returning
-        return True
-    return False
+        if is_viable:
+            viable_grid.append(c_grid) # no loop
+    if len(viable_grid) == 1:
+        return True, viable_grid[0]
+    return False, grid
 
 
 DIRECTIONS = {
@@ -208,6 +216,8 @@ def follow_line(grid, start):
     while True:
         point = add_cord(point, privious_step)
         steps += 1
+        if steps > TRAVERSABLE_STEPS:
+            return point, 1
         if point == start:
             return start, steps
         next_steps = DIRECTIONS.get(get_at_pos(grid, point))
@@ -230,13 +240,12 @@ def remove_last_step(next, last):
 if __name__ == "__main__":
     FILE = "input.txt"
     #FILE = "test.txt"
-    #x = [["-", "7", "-"],
-    #     [".", ".", "|"],
-    #     [".", ".", "."]]
-    #print(one_step_lookahead(x, (1, 1)))
-    #exit()
+
     INPUT = file_reader(FILE)
+
     print("Advent of Code: Day 9")
+
     grid, s1 =  solver1(INPUT)
     print("Solution for Part 1:", s1)
+    print_grid(grid)
     print("Solution for Part 2:", solver2(grid))
